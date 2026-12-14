@@ -1,0 +1,2401 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <title>Retina — visor HDF5 interactivo</title>
+
+  <style>
+    :root {
+      --fondo: #17111f;
+      --panel: #261d32;
+      --borde: #513b64;
+      --texto: #f5effa;
+      --secundario: #c9b8d5;
+      --acento: #b78ae2;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: var(--fondo);
+      color: var(--texto);
+      font-family: Arial, sans-serif;
+    }
+
+    main {
+      max-width: 1500px;
+      margin: auto;
+      padding: 22px;
+    }
+
+    h1 {
+      margin: 0 0 10px;
+      font-size: 27px;
+    }
+
+    h2 {
+      margin: 0 0 14px;
+      font-size: 18px;
+    }
+
+    p {
+      color: var(--secundario);
+      line-height: 1.5;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.7fr) minmax(320px, 1fr);
+      gap: 18px;
+    }
+
+    .panel {
+      padding: 18px;
+      border: 1px solid var(--borde);
+      border-radius: 14px;
+      background: var(--panel);
+    }
+
+    .campos {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .completo {
+      grid-column: 1 / -1;
+    }
+
+    label {
+      display: grid;
+      gap: 6px;
+      color: var(--secundario);
+      font-size: 13px;
+    }
+
+    input,
+    select,
+    button {
+      min-width: 0;
+      padding: 10px;
+      border: 1px solid var(--borde);
+      border-radius: 8px;
+      background: #191220;
+      color: var(--texto);
+      font: inherit;
+    }
+
+    input,
+    select {
+      width: 100%;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    button:hover {
+      border-color: var(--acento);
+    }
+
+    button:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+
+    .principal {
+      background: #704494;
+    }
+
+    .botones {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 14px 0;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      background: white;
+      border-radius: 9px;
+    }
+
+    input[type="range"] {
+      padding: 0;
+      accent-color: var(--acento);
+    }
+
+    .tarjetas {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-top: 15px;
+    }
+
+    .tarjeta {
+      padding: 11px;
+      border-radius: 9px;
+      background: #19121f;
+    }
+
+    .tarjeta small {
+      display: block;
+      color: var(--secundario);
+    }
+
+    .tarjeta span {
+      display: block;
+      margin-top: 6px;
+      font-size: 17px;
+    }
+
+    .nota {
+      font-size: 13px;
+    }
+
+    #estado {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font-size: 13px;
+    }
+
+    #pendiente {
+      color: #ffd28a;
+      font-size: 13px;
+    }
+
+    #detalleElectrodo {
+      min-height: 24px;
+      margin-top: 8px;
+      color: #d9b8f4;
+      font-size: 13px;
+    }
+
+    .check {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .check input {
+      width: auto;
+    }
+
+    @media (max-width: 950px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+
+      main {
+        padding: 12px;
+      }
+
+      .tarjetas {
+        grid-template-columns: 1fr 1fr;
+      }
+    }
+  </style>
+</head>
+
+<body>
+<main>
+  <h1>Actividad retinal — visor HDF5</h1>
+
+  <p>
+    Carga spikes, eventos y coordenadas para recalcular mapas
+    con ventanas y pasos editables.
+  </p>
+
+  <div class="layout">
+
+    <!-- MAPA Y REPRODUCCIÓN -->
+    <section class="panel">
+
+      <canvas id="mapa" width="960" height="860"></canvas>
+
+      <div id="detalleElectrodo"></div>
+
+      <div class="botones">
+        <button id="inicio" disabled>Inicio</button>
+        <button id="anterior" disabled>Anterior</button>
+        <button id="reproducir" disabled>Reproducir</button>
+        <button id="siguiente" disabled>Siguiente</button>
+        <button id="guardarPNG" disabled>Guardar PNG</button>
+
+        <label class="check">
+          <input id="repetir" type="checkbox" checked>
+          Repetir
+        </label>
+      </div>
+
+      <input
+        id="barra"
+        type="range"
+        min="0"
+        max="0"
+        value="0"
+        disabled
+        aria-label="Seleccionar fotograma"
+      >
+
+      <div class="tarjetas">
+        <div class="tarjeta">
+          <small>Fotograma</small>
+          <span id="infoFotograma">—</span>
+        </div>
+
+        <div class="tarjeta">
+          <small>Intervalo relativo al evento</small>
+          <span id="infoTiempo">—</span>
+        </div>
+
+        <div class="tarjeta">
+          <small>Ventana / paso efectivos</small>
+          <span id="infoVentana">—</span>
+        </div>
+
+        <div class="tarjeta">
+          <small>Intervalos promediados</small>
+          <span id="infoRepeticiones">—</span>
+        </div>
+
+        <div class="tarjeta">
+          <small>Tiempo en pantalla</small>
+          <span id="infoPantalla">500 ms</span>
+        </div>
+
+        <div class="tarjeta">
+          <small>Duración nominal de reproducción</small>
+          <span id="infoDuracion">—</span>
+        </div>
+
+        <div class="tarjeta">
+          <small>Sitios que cambian / total</small>
+          <span id="infoCambian">—</span>
+        </div>
+      </div>
+
+      <p id="estado" role="status">
+        Cargando biblioteca HDF5…
+      </p>
+
+    </section>
+
+    <!-- CONTROLES -->
+    <aside class="panel">
+
+      <h2>1. Archivos originales</h2>
+
+      <div class="campos">
+
+        <label class="completo">
+          HDF5 con el grupo spiketimes
+          <input id="archivoHDF5" type="file" accept=".h5,.hdf5">
+        </label>
+
+        <label class="completo">
+          CSV de eventos
+          <input id="archivoEventos" type="file" accept=".csv">
+        </label>
+
+        <label class="completo">
+          CSV de coordenadas (columnas Unit, electrode, x, y; si trae
+          columna registro, se filtra con el campo Registro)
+          <input id="archivoCoordenadas" type="file" accept=".csv">
+        </label>
+
+        <label class="completo">
+          CSV de tipos de célula (opcional: Unit y tipo_funcional;
+          puede ser el mismo archivo de clasificación)
+          <input id="archivoTipos" type="file" accept=".csv">
+        </label>
+
+        <label>
+          Muestreo (Hz)
+          <input id="muestreo" type="number" value="20000" min="1">
+        </label>
+
+        <label>
+          Mínimo de spikes totales
+          <input id="minSpikes" type="number" value="20" min="0" step="1">
+        </label>
+
+      </div>
+
+      <div class="botones">
+        <button id="cargar" class="principal" disabled>
+          Cargar archivos
+        </button>
+      </div>
+
+      <p class="nota">
+        Spikes y eventos deben estar en muestras, con el mismo origen
+        temporal. El muestreo no es la frecuencia del chirp.
+      </p>
+
+      <h2>2. Identificación</h2>
+
+      <div class="campos">
+
+        <label>
+          Experimento
+          <input id="experimento" placeholder="Ej.: MR-0656">
+        </label>
+
+        <label>
+          Registro
+          <input id="registro" placeholder="Ej.: 02">
+        </label>
+
+        <label class="completo">
+          Sexo / condición / notas
+          <input id="notas" placeholder="Ej.: hembra · control">
+        </label>
+
+      </div>
+
+      <h2 style="margin-top: 20px">3. Análisis</h2>
+
+      <div class="campos">
+
+        <label>
+          Evento
+          <select id="evento" disabled></select>
+        </label>
+
+        <label>
+          Repetición
+          <select id="repeticion" disabled></select>
+        </label>
+
+        <label>
+          Ventana de análisis (ms)
+          <input id="ventana" type="number" value="20" min="0.001" step="any">
+        </label>
+
+        <label>
+          Paso entre ventanas (ms)
+          <input id="paso" type="number" value="20" min="0.001" step="any">
+        </label>
+
+        <label>
+          Tiempo en pantalla (ms)
+          <input id="pantalla" type="number" value="500" min="20" step="10">
+        </label>
+
+        <label>
+          Máximo de color (Hz)
+          <input id="maxColor" type="number" min="0.001"
+                 step="any" placeholder="Automático">
+        </label>
+
+      </div>
+
+      <div class="botones">
+        <button id="calcular" class="principal" disabled>
+          Recalcular mapas
+        </button>
+      </div>
+
+      <p id="pendiente"></p>
+
+      <h2 style="margin-top: 20px">4. Resaltado de cambios</h2>
+
+      <div class="campos">
+
+        <label class="check completo">
+          <input id="soloCambian" type="checkbox" checked>
+          Resaltar solo los sitios que cambian
+        </label>
+
+        <label>
+          Referencia del cambio
+          <select id="referencia">
+            <option value="anterior">Fotograma anterior</option>
+            <option value="primero">Primer fotograma</option>
+            <option value="media">Media de la secuencia</option>
+          </select>
+        </label>
+
+        <label>
+          Umbral de cambio (Hz)
+          <input id="umbral" type="number" min="0" step="any"
+                 placeholder="Auto: 5 % del máximo">
+        </label>
+
+        <label>
+          Opacidad de los que no cambian
+          <input id="opacidad" type="number" value="0.15"
+                 min="0" max="1" step="0.05">
+        </label>
+
+      </div>
+
+      <p class="nota">
+        Un sitio cambia si la diferencia absoluta de su tasa respecto
+        a la referencia supera el umbral. Con referencia
+        «fotograma anterior» el primer fotograma no tiene
+        referencia y se muestra completo. Estos controles solo
+        afectan el dibujo; no requieren recalcular.
+      </p>
+
+      <p class="nota">
+        Formas: cuadrado = ON, círculo = OFF, triángulo = ON-OFF,
+        rombo = sin clasificar. Si un electrodo tiene unidades de
+        varias clases, se dibuja una forma por clase, con su propia
+        tasa. Sin CSV de tipos, todas las unidades aparecen como
+        sin clasificar.
+      </p>
+
+      <p class="nota">
+        Tipo de mapa: tasa media por unidad en Hz, promediada
+        entre las unidades de cada electrodo y clase celular.
+        No calcula STTC, Pearson ni Moran.
+      </p>
+
+      <p class="nota">
+        Paso menor que ventana: ventanas superpuestas.
+        Paso igual a ventana: ventanas consecutivas.
+        Paso mayor que ventana: quedan huecos.
+      </p>
+
+      <p class="nota">
+        Se usan solo ventanas completas que caben en todos los
+        intervalos seleccionados. La escala automática permanece
+        fija durante la reproducción, pero puede cambiar al recalcular.
+      </p>
+
+      <p class="nota">
+        Esta versión copia el HDF5 a memoria para leerlo.
+        Los archivos grandes pueden superar la memoria disponible.
+        Algunas compresiones HDF5 requieren complementos no incluidos.
+      </p>
+
+    </aside>
+  </div>
+</main>
+
+<script type="module">
+  const $ = id => document.getElementById(id);
+
+  const canvas = $("mapa");
+  const ctx = canvas.getContext("2d");
+
+  let h5 = null;
+  let FS = null;
+
+  let datos = null;
+  let resultado = null;
+
+  let fotograma = 0;
+  let temporizador = null;
+  let ocupado = false;
+  let puntosPantalla = [];
+
+  const formato = numero => Number(numero).toLocaleString(
+    "es",
+    { maximumFractionDigits: 3 }
+  );
+
+  const controlesReproduccion = [
+    "inicio",
+    "anterior",
+    "reproducir",
+    "siguiente",
+    "guardarPNG",
+    "barra"
+  ];
+
+  const controlesBloqueables = [
+    "archivoHDF5",
+    "archivoEventos",
+    "archivoCoordenadas",
+    "archivoTipos",
+    "muestreo",
+    "minSpikes",
+    "evento",
+    "repeticion",
+    "ventana",
+    "paso",
+    "maxColor",
+    "cargar",
+    "calcular"
+  ];
+
+  function informar(texto) {
+    $("estado").textContent = texto;
+  }
+
+  function habilitarReproduccion(valor) {
+    for (const id of controlesReproduccion) {
+      $(id).disabled = !valor;
+    }
+  }
+
+  function bloquear(valor) {
+    ocupado = valor;
+
+    for (const id of controlesBloqueables) {
+      $(id).disabled = valor;
+    }
+
+    if (!valor) {
+      $("cargar").disabled = !h5;
+      $("evento").disabled = !datos;
+      $("repeticion").disabled = !datos;
+      $("calcular").disabled = !datos;
+    }
+  }
+
+  function pausar() {
+    if (temporizador !== null) {
+      clearTimeout(temporizador);
+    }
+
+    temporizador = null;
+    $("reproducir").textContent = "Reproducir";
+  }
+
+  function tiempoPantalla() {
+    const valor = Number($("pantalla").value);
+
+    return Number.isFinite(valor) && valor >= 20
+      ? valor
+      : 500;
+  }
+
+  function marcarPendiente() {
+    if (!datos || ocupado) return;
+
+    pausar();
+    habilitarReproduccion(false);
+
+    $("pendiente").textContent =
+      "Parámetros modificados. Pulsa Recalcular mapas. " +
+      "La imagen visible conserva el cálculo anterior.";
+  }
+
+  function invalidarCarga() {
+    if (ocupado) return;
+
+    pausar();
+
+    datos = null;
+    resultado = null;
+
+    habilitarReproduccion(false);
+
+    $("evento").disabled = true;
+    $("repeticion").disabled = true;
+    $("calcular").disabled = true;
+
+    $("pendiente").textContent =
+      "Selecciona los archivos y pulsa Cargar archivos.";
+
+    dibujarVacio();
+  }
+
+  function dibujarVacio() {
+    puntosPantalla = [];
+
+    ctx.fillStyle = "#fcfbfe";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = "#604675";
+    ctx.font = "22px Arial";
+    ctx.textAlign = "center";
+
+    ctx.fillText(
+      "Carga los archivos y recalcula los mapas",
+      canvas.width / 2,
+      canvas.height / 2
+    );
+
+    for (const id of [
+      "infoFotograma",
+      "infoTiempo",
+      "infoVentana",
+      "infoRepeticiones",
+      "infoDuracion",
+      "infoCambian"
+    ]) {
+      $(id).textContent = "—";
+    }
+  }
+
+  function numeroUnidad(nombre) {
+    const coincidencia = String(nombre).trim().match(/(\d+)$/);
+
+    if (!coincidencia) {
+      throw new Error(
+        "Identificador de unidad no reconocido: " + nombre
+      );
+    }
+
+    const id = Number(coincidencia[1]);
+
+    if (!Number.isSafeInteger(id)) {
+      throw new Error("Identificador fuera de rango: " + nombre);
+    }
+
+    return id;
+  }
+
+  function numeroObligatorio(valor, contexto) {
+    if (valor === undefined || String(valor).trim() === "") {
+      throw new Error("Valor vacío: " + contexto);
+    }
+
+    const numero = Number(valor);
+
+    if (!Number.isFinite(numero)) {
+      throw new Error("Valor numérico inválido: " + contexto);
+    }
+
+    return numero;
+  }
+
+  // Parser CSV con campos entre comillas y delimitador coma,
+  // punto y coma o tabulación.
+  function leerCSV(texto) {
+    texto = texto.replace(/^\uFEFF/, "");
+
+    const primeraLinea = texto.split(/\r?\n/)[0];
+
+    function contarSeparador(linea, separador) {
+      let dentro = false;
+      let cantidad = 0;
+
+      for (let i = 0; i < linea.length; i++) {
+        const c = linea[i];
+
+        if (c === '"') {
+          if (dentro && linea[i + 1] === '"') {
+            i++;
+          } else {
+            dentro = !dentro;
+          }
+        } else if (!dentro && c === separador) {
+          cantidad++;
+        }
+      }
+
+      return cantidad;
+    }
+
+    const separadores = [",", ";", "\t"];
+
+    const delimitador = separadores.reduce(
+      (mejor, candidato) =>
+        contarSeparador(primeraLinea, candidato) >
+        contarSeparador(primeraLinea, mejor)
+          ? candidato
+          : mejor,
+      ","
+    );
+
+    const filas = [];
+    let fila = [];
+    let campo = "";
+    let entreComillas = false;
+
+    for (let i = 0; i < texto.length; i++) {
+      const c = texto[i];
+
+      if (c === '"') {
+        if (entreComillas && texto[i + 1] === '"') {
+          campo += '"';
+          i++;
+        } else {
+          entreComillas = !entreComillas;
+        }
+      } else if (!entreComillas && c === delimitador) {
+        fila.push(campo.trim());
+        campo = "";
+      } else if (
+        !entreComillas &&
+        (c === "\n" || c === "\r")
+      ) {
+        fila.push(campo.trim());
+
+        if (fila.some(v => v !== "")) {
+          filas.push(fila);
+        }
+
+        fila = [];
+        campo = "";
+
+        if (c === "\r" && texto[i + 1] === "\n") {
+          i++;
+        }
+      } else {
+        campo += c;
+      }
+    }
+
+    if (entreComillas) {
+      throw new Error("CSV con comillas sin cerrar.");
+    }
+
+    fila.push(campo.trim());
+
+    if (fila.some(v => v !== "")) {
+      filas.push(fila);
+    }
+
+    if (filas.length < 2) {
+      throw new Error("CSV vacío o sin filas de datos.");
+    }
+
+    const cabeceras = filas.shift().map(v => v.trim());
+
+    if (new Set(cabeceras).size !== cabeceras.length) {
+      throw new Error("Hay encabezados CSV duplicados.");
+    }
+
+    const registros = filas.map((valores, i) => {
+      if (valores.length !== cabeceras.length) {
+        throw new Error(
+          "Cantidad de columnas incorrecta en la fila de datos " +
+          (i + 1)
+        );
+      }
+
+      return Object.fromEntries(
+        cabeceras.map((nombre, j) => [nombre, valores[j]])
+      );
+    });
+
+    return { cabeceras, registros };
+  }
+
+  function exigirColumnas(tabla, requeridas) {
+    const faltantes = requeridas.filter(
+      c => !tabla.cabeceras.includes(c)
+    );
+
+    if (faltantes.length) {
+      throw new Error(
+        "Faltan columnas CSV: " + faltantes.join(", ")
+      );
+    }
+  }
+
+  const COLUMNAS_TIPO = [
+    "tipo_funcional", "tipo", "tipo_celula", "tipo_celular",
+    "cell_type", "celltype", "type", "clase", "class", "rgc_type",
+    "categoria", "category", "label"
+  ];
+
+  function columnaTipo(cabeceras) {
+    const normalizadas = cabeceras.map(
+      c => c.toLowerCase().replace(/[\s-]/g, "_")
+    );
+
+    for (const candidata of COLUMNAS_TIPO) {
+      const i = normalizadas.indexOf(candidata);
+
+      if (i >= 0) return cabeceras[i];
+    }
+
+    return null;
+  }
+
+  // Número de registro escrito en el campo Registro (02 -> 2).
+  function registroEscrito() {
+    const coincidencia = $("registro").value.match(/\d+/);
+
+    return coincidencia ? Number(coincidencia[0]) : null;
+  }
+
+  // Si el CSV trae varios registros, deja solo el elegido.
+  function filtrarRegistro(tabla, registro, nombreArchivo) {
+    const columna = tabla.cabeceras.find(
+      c => c.toLowerCase() === "registro"
+    );
+
+    if (!columna) return;
+
+    if (registro === null) {
+      throw new Error(
+        nombreArchivo + " contiene varios registros: escribe el " +
+        "número en el campo Registro (sección 2) y vuelve a cargar."
+      );
+    }
+
+    tabla.registros = tabla.registros.filter(
+      fila => Number(fila[columna]) === registro
+    );
+
+    if (!tabla.registros.length) {
+      throw new Error(
+        nombreArchivo + " no tiene filas del registro " + registro + "."
+      );
+    }
+  }
+
+  // ON, OFF, ONOFF o SIN (sin clasificar).
+  function normalizarTipo(valor) {
+    const tokens = String(valor).toLowerCase().match(/[a-z]+/g) || [];
+
+    if (
+      tokens.includes("onoff") ||
+      (tokens.includes("on") && tokens.includes("off"))
+    ) {
+      return "ONOFF";
+    }
+
+    if (tokens.includes("on")) return "ON";
+    if (tokens.includes("off")) return "OFF";
+
+    return "SIN";
+  }
+
+  function cargarTipos(texto, registro) {
+    const tabla = leerCSV(texto);
+
+    filtrarRegistro(tabla, registro, "El CSV de tipos");
+
+    const colUnidad = [
+      "Unit", "unit", "unit_number", "Unidad", "unidad", "id", "ID"
+    ].find(c => tabla.cabeceras.includes(c));
+
+    const colTipo = columnaTipo(tabla.cabeceras);
+
+    if (!colUnidad || !colTipo) {
+      throw new Error(
+        "El CSV de tipos necesita una columna Unit y una columna " +
+        "de tipo (tipo_funcional, tipo, cell_type, clase…). " +
+        "Columnas encontradas: " + tabla.cabeceras.join(", ")
+      );
+    }
+
+    const tipos = new Map();
+
+    for (const fila of tabla.registros) {
+      const id = numeroUnidad(fila[colUnidad]);
+      const tipo = normalizarTipo(fila[colTipo]);
+
+      if (tipos.has(id) && tipos.get(id) !== tipo) {
+        throw new Error(
+          "Tipos contradictorios para la unidad " + id
+        );
+      }
+
+      tipos.set(id, tipo);
+    }
+
+    return tipos;
+  }
+
+  function cargarCoordenadas(texto, registro) {
+    const tabla = leerCSV(texto);
+
+    filtrarRegistro(tabla, registro, "El CSV de coordenadas");
+
+    exigirColumnas(
+      tabla,
+      ["Unit", "electrode", "x", "y"]
+    );
+
+    const porUnidad = new Map();
+    const porElectrodo = new Map();
+    const porPosicion = new Map();
+
+    const colTipoCoord = columnaTipo(tabla.cabeceras);
+
+    for (const fila of tabla.registros) {
+      const id = numeroUnidad(fila.Unit);
+      const electrodo = fila.electrode.trim();
+
+      if (!electrodo) {
+        throw new Error("Hay un electrodo vacío.");
+      }
+
+      const x = numeroObligatorio(fila.x, "coordenada x");
+      const y = numeroObligatorio(fila.y, "coordenada y");
+
+      const posicion = {
+        id,
+        electrodo,
+        x,
+        y,
+        tipo: colTipoCoord ? normalizarTipo(fila[colTipoCoord]) : null
+      };
+
+      if (porUnidad.has(id)) {
+        const anterior = porUnidad.get(id);
+
+        if (
+          anterior.electrodo !== electrodo ||
+          anterior.x !== x ||
+          anterior.y !== y
+        ) {
+          throw new Error(
+            "Coordenadas contradictorias para la unidad " + id
+          );
+        }
+
+        continue;
+      }
+
+      if (porElectrodo.has(electrodo)) {
+        const anterior = porElectrodo.get(electrodo);
+
+        if (anterior.x !== x || anterior.y !== y) {
+          throw new Error(
+            "Coordenadas contradictorias para el electrodo " +
+            electrodo
+          );
+        }
+      }
+
+      const clave = JSON.stringify([x, y]);
+
+      if (
+        porPosicion.has(clave) &&
+        porPosicion.get(clave) !== electrodo
+      ) {
+        throw new Error(
+          "Hay electrodos diferentes en la misma posición."
+        );
+      }
+
+      porUnidad.set(id, posicion);
+      porElectrodo.set(electrodo, posicion);
+      porPosicion.set(clave, electrodo);
+    }
+
+    return porUnidad;
+  }
+
+  function cargarEventos(texto, fs) {
+    const tabla = leerCSV(texto);
+
+    exigirColumnas(tabla, [
+      "start_event",
+      "end_event",
+      "subevent_name",
+      "repetition_name"
+    ]);
+
+    const eventos = tabla.registros.map(fila => {
+      const inicio = numeroObligatorio(
+        fila.start_event,
+        "start_event"
+      );
+
+      const fin = numeroObligatorio(
+        fila.end_event,
+        "end_event"
+      );
+
+      if (
+        !Number.isSafeInteger(inicio) ||
+        !Number.isSafeInteger(fin) ||
+        inicio < 0 ||
+        fin <= inicio
+      ) {
+        throw new Error(
+          "Los eventos deben tener límites válidos " +
+          "en muestras enteras."
+        );
+      }
+
+      if (
+        tabla.cabeceras.includes("start_event_sec") &&
+        fila.start_event_sec.trim() !== ""
+      ) {
+        const segundos = numeroObligatorio(
+          fila.start_event_sec,
+          "start_event_sec"
+        );
+
+        if (Math.abs(inicio / fs - segundos) > 2 / fs) {
+          throw new Error(
+            "El muestreo no coincide con start_event_sec. " +
+            "Revisa frecuencia de muestreo y origen temporal."
+          );
+        }
+      }
+
+      const tipo = fila.subevent_name.trim();
+      const repeticion = fila.repetition_name.trim();
+
+      if (!tipo || !repeticion) {
+        throw new Error(
+          "Hay eventos sin tipo o repetición."
+        );
+      }
+
+      return { inicio, fin, tipo, repeticion };
+    });
+
+    eventos.sort((a, b) => a.inicio - b.inicio);
+
+    let finAnterior = -1;
+
+    for (const evento of eventos) {
+      if (evento.inicio < finAnterior) {
+        throw new Error(
+          "Hay intervalos de eventos solapados o duplicados."
+        );
+      }
+
+      finAnterior = Math.max(finAnterior, evento.fin);
+    }
+
+    if (!eventos.length) {
+      throw new Error("No hay eventos válidos.");
+    }
+
+    return eventos;
+  }
+
+  function actualizarRepeticiones() {
+    const tipo = $("evento").value;
+
+    $("repeticion").replaceChildren();
+
+    $("repeticion").add(
+      new Option("Todas: promedio alineado", "__todas__")
+    );
+
+    const etiquetas = [
+      ...new Set(
+        datos.eventos
+          .filter(e => e.tipo === tipo)
+          .map(e => e.repeticion)
+      )
+    ];
+
+    for (const etiqueta of etiquetas) {
+      $("repeticion").add(
+        new Option(etiqueta, etiqueta)
+      );
+    }
+  }
+
+  // Conversión de los tiempos HDF5 a muestras numéricas seguras.
+  function prepararSpikes(valores, nombre) {
+    if (
+      !ArrayBuffer.isView(valores) &&
+      !Array.isArray(valores)
+    ) {
+      throw new Error(
+        "Dataset no numérico o no compatible: " + nombre
+      );
+    }
+
+    const lista = [];
+
+    for (const original of valores) {
+      if (
+        typeof original !== "number" &&
+        typeof original !== "bigint"
+      ) {
+        throw new Error(
+          "Contenido no numérico en " + nombre
+        );
+      }
+
+      if (
+        typeof original === "bigint" &&
+        (
+          original > BigInt(Number.MAX_SAFE_INTEGER) ||
+          original < BigInt(Number.MIN_SAFE_INTEGER)
+        )
+      ) {
+        throw new Error(
+          "Timestamp fuera del rango seguro en " + nombre
+        );
+      }
+
+      const valor = Number(original);
+
+      if (!Number.isSafeInteger(valor)) {
+        throw new Error(
+          "Se esperan spikes en muestras enteras: " + nombre
+        );
+      }
+
+      if (valor >= 0) {
+        lista.push(valor);
+      }
+    }
+
+    lista.sort((a, b) => a - b);
+
+    const unicos = [];
+
+    for (const valor of lista) {
+      if (
+        !unicos.length ||
+        valor !== unicos[unicos.length - 1]
+      ) {
+        unicos.push(valor);
+      }
+    }
+
+    return Float64Array.from(unicos);
+  }
+
+  async function cargarArchivos() {
+    if (ocupado || !h5) return;
+
+    const archivoHDF5 = $("archivoHDF5").files[0];
+    const archivoEventos = $("archivoEventos").files[0];
+    const archivoCoordenadas =
+      $("archivoCoordenadas").files[0];
+    const archivoTipos = $("archivoTipos").files[0];
+
+    if (
+      !archivoHDF5 ||
+      !archivoEventos ||
+      !archivoCoordenadas
+    ) {
+      informar("Selecciona los tres archivos.");
+      return;
+    }
+
+    const fs = Number($("muestreo").value);
+    const minimo = Number($("minSpikes").value);
+
+    if (!Number.isFinite(fs) || fs <= 0) {
+      informar("El muestreo debe ser positivo.");
+      return;
+    }
+
+    if (!Number.isInteger(minimo) || minimo < 0) {
+      informar(
+        "El mínimo de spikes debe ser un entero no negativo."
+      );
+      return;
+    }
+
+    pausar();
+    habilitarReproduccion(false);
+    bloquear(true);
+
+    datos = null;
+    resultado = null;
+    dibujarVacio();
+
+    let archivoAbierto = null;
+    const rutaVirtual = "/retina_entrada.hdf5";
+    let archivoVirtualCreado = false;
+
+    try {
+      informar("Leyendo los CSV…");
+
+      const registro = registroEscrito();
+
+      const coordenadas = cargarCoordenadas(
+        await archivoCoordenadas.text(),
+        registro
+      );
+
+      const eventos = cargarEventos(
+        await archivoEventos.text(),
+        fs
+      );
+
+      const tiposExternos = archivoTipos
+        ? cargarTipos(await archivoTipos.text(), registro)
+        : new Map();
+
+      informar(
+        "Copiando el HDF5 a memoria…\n" +
+        "Tamaño: " +
+        formato(archivoHDF5.size / 1024 / 1024) +
+        " MB"
+      );
+
+      const buffer = await archivoHDF5.arrayBuffer();
+
+      FS.writeFile(
+        rutaVirtual,
+        new Uint8Array(buffer)
+      );
+
+      archivoVirtualCreado = true;
+
+      archivoAbierto = new h5.File(
+        rutaVirtual,
+        "r"
+      );
+
+      const grupo = archivoAbierto.get("spiketimes");
+
+      if (!grupo || typeof grupo.keys !== "function") {
+        throw new Error(
+          "El HDF5 no tiene un grupo spiketimes válido."
+        );
+      }
+
+      const nombres = Array.from(grupo.keys());
+      const unidades = [];
+      const vistas = new Set();
+
+      let sinCoordenadas = 0;
+      let filtradas = 0;
+
+      for (let i = 0; i < nombres.length; i++) {
+        const nombre = nombres[i];
+        const dataset = grupo.get(nombre);
+
+        if (!dataset || !Array.isArray(dataset.shape)) {
+          continue;
+        }
+
+        const id = numeroUnidad(nombre);
+
+        if (vistas.has(id)) {
+          throw new Error(
+            "Más de un dataset corresponde a la unidad " + id
+          );
+        }
+
+        vistas.add(id);
+
+        // Solo datasets numéricos enteros o flotantes.
+        const tipo = dataset.metadata.type;
+
+        if (tipo !== 0 && tipo !== 1) {
+          throw new Error(
+            "Dataset de spikes no numérico: " + nombre
+          );
+        }
+
+        if (!coordenadas.has(id)) {
+          sinCoordenadas++;
+          continue;
+        }
+
+        const spikes = prepararSpikes(
+          dataset.value,
+          nombre
+        );
+
+        if (spikes.length < minimo) {
+          filtradas++;
+          continue;
+        }
+
+        const posicion = coordenadas.get(id);
+
+        unidades.push({
+          ...posicion,
+          tipo: tiposExternos.get(id) || posicion.tipo || "SIN",
+          spikes
+        });
+
+        if (i % 10 === 0) {
+          informar(
+            "Leyendo unidades: " +
+            (i + 1) +
+            " / " +
+            nombres.length
+          );
+
+          await new Promise(
+            resolver => setTimeout(resolver, 0)
+          );
+        }
+      }
+
+      if (!unidades.length) {
+        throw new Error(
+          "No quedaron unidades con coordenadas " +
+          "que superen el filtro."
+        );
+      }
+
+      datos = {
+        fs,
+        eventos,
+        unidades
+      };
+
+      $("evento").replaceChildren();
+
+      for (
+        const tipo of new Set(eventos.map(e => e.tipo))
+      ) {
+        $("evento").add(new Option(tipo, tipo));
+      }
+
+      if (
+        Array.from($("evento").options)
+          .some(o => o.value === "ON")
+      ) {
+        $("evento").value = "ON";
+      }
+
+      actualizarRepeticiones();
+
+      $("pendiente").textContent =
+        "Datos cargados. Pulsa Recalcular mapas.";
+
+      informar(
+        "Carga completada.\n" +
+        unidades.length + " unidades incluidas.\n" +
+        filtradas + " unidades filtradas por spikes.\n" +
+        sinCoordenadas + " datasets sin coordenadas.\n" +
+        unidades.filter(u => u.tipo !== "SIN").length +
+        " unidades con tipo de célula.\n" +
+        eventos.length + " intervalos de eventos.\n" +
+        "Se asume el mismo origen temporal entre HDF5 y CSV."
+      );
+
+    } catch (error) {
+      datos = null;
+
+      informar(
+        "Error al cargar: " +
+        error.message +
+        "\nSi falla al leer un dataset, revisa su estructura " +
+        "o si utiliza un filtro de compresión no incluido."
+      );
+
+    } finally {
+      if (archivoAbierto) {
+        try {
+          archivoAbierto.close();
+        } catch (error) {
+          console.warn(error);
+        }
+      }
+
+      if (archivoVirtualCreado) {
+        try {
+          FS.unlink(rutaVirtual);
+        } catch (error) {
+          console.warn(error);
+        }
+      }
+
+      bloquear(false);
+    }
+  }
+
+  // Índice del primer spike >= tiempo.
+  function buscarIzquierda(spikes, tiempo) {
+    let izquierda = 0;
+    let derecha = spikes.length;
+
+    while (izquierda < derecha) {
+      const medio = Math.floor(
+        (izquierda + derecha) / 2
+      );
+
+      if (spikes[medio] < tiempo) {
+        izquierda = medio + 1;
+      } else {
+        derecha = medio;
+      }
+    }
+
+    return izquierda;
+  }
+
+  async function recalcular() {
+    if (!datos || ocupado) return;
+
+    pausar();
+    habilitarReproduccion(false);
+    bloquear(true);
+
+    try {
+      const ventanaMs = Number($("ventana").value);
+      const pasoMs = Number($("paso").value);
+
+      if (
+        !Number.isFinite(ventanaMs) ||
+        !Number.isFinite(pasoMs) ||
+        ventanaMs <= 0 ||
+        pasoMs <= 0
+      ) {
+        throw new Error(
+          "Ventana y paso deben ser positivos."
+        );
+      }
+
+      // Redondeo a la muestra más cercana.
+      const ventana = Math.round(
+        ventanaMs * datos.fs / 1000
+      );
+
+      const paso = Math.round(
+        pasoMs * datos.fs / 1000
+      );
+
+      if (ventana < 1 || paso < 1) {
+        throw new Error(
+          "Ventana o paso menores que una muestra."
+        );
+      }
+
+      const textoMaximo = $("maxColor").value.trim();
+
+      const maximoManual = textoMaximo === ""
+        ? null
+        : Number(textoMaximo);
+
+      if (
+        maximoManual !== null &&
+        (
+          !Number.isFinite(maximoManual) ||
+          maximoManual <= 0
+        )
+      ) {
+        throw new Error(
+          "El máximo de color debe ser positivo."
+        );
+      }
+
+      const tipo = $("evento").value;
+      const repeticion = $("repeticion").value;
+
+      const eventos = datos.eventos.filter(
+        e =>
+          e.tipo === tipo &&
+          (
+            repeticion === "__todas__" ||
+            e.repeticion === repeticion
+          )
+      );
+
+      if (!eventos.length) {
+        throw new Error("No hay intervalos seleccionados.");
+      }
+
+      let duracionMinima = Infinity;
+
+      for (const e of eventos) {
+        duracionMinima = Math.min(
+          duracionMinima,
+          e.fin - e.inicio
+        );
+      }
+
+      const cantidad = Math.floor(
+        (duracionMinima - ventana) / paso
+      ) + 1;
+
+      if (cantidad < 1) {
+        throw new Error(
+          "La ventana es mayor que el intervalo " +
+          "más corto seleccionado."
+        );
+      }
+
+      if (cantidad > 20000) {
+        throw new Error(
+          "Más de 20 000 fotogramas. Aumenta el paso."
+        );
+      }
+
+      const agrupados = new Map();
+
+      for (const unidad of datos.unidades) {
+        const clave = unidad.electrodo + "|" + unidad.tipo;
+
+        if (!agrupados.has(clave)) {
+          agrupados.set(clave, {
+            electrodo: unidad.electrodo,
+            tipo: unidad.tipo,
+            x: unidad.x,
+            y: unidad.y,
+            unidades: []
+          });
+        }
+
+        agrupados.get(clave).unidades.push(unidad);
+      }
+
+      const sitios = Array.from(agrupados.values());
+
+      const medias = [];
+
+      if (sitios.length * cantidad > 10000000) {
+        throw new Error(
+          "La secuencia es demasiado grande. " +
+          "Aumenta el paso."
+        );
+      }
+
+      const tasas = sitios.map(
+        () => new Float64Array(cantidad)
+      );
+
+      let maximoObservado = 0;
+
+      for (let k = 0; k < sitios.length; k++) {
+        const sitio = sitios[k];
+
+        for (const unidad of sitio.unidades) {
+          for (const evento of eventos) {
+            for (let j = 0; j < cantidad; j++) {
+              const inicio = evento.inicio + j * paso;
+              const fin = inicio + ventana;
+
+              tasas[k][j] += (
+                buscarIzquierda(unidad.spikes, fin) -
+                buscarIzquierda(unidad.spikes, inicio)
+              );
+            }
+          }
+        }
+
+        const exposicion = (
+          eventos.length *
+          (ventana / datos.fs) *
+          sitio.unidades.length
+        );
+
+        let suma = 0;
+
+        for (let j = 0; j < cantidad; j++) {
+          tasas[k][j] /= exposicion;
+          suma += tasas[k][j];
+
+          maximoObservado = Math.max(
+            maximoObservado,
+            tasas[k][j]
+          );
+        }
+
+        medias.push(suma / cantidad);
+
+        informar(
+          "Recalculando electrodos: " +
+          (k + 1) +
+          " / " +
+          sitios.length
+        );
+
+        await new Promise(
+          resolver => setTimeout(resolver, 0)
+        );
+      }
+
+      resultado = {
+        fs: datos.fs,
+        tipo,
+        repeticion,
+        eventos,
+        sitios,
+        tasas,
+        medias,
+        ventana,
+        paso,
+        cantidad,
+        maximo: maximoManual === null
+          ? Math.max(1, maximoObservado)
+          : maximoManual
+      };
+
+      fotograma = 0;
+
+      $("barra").max = cantidad - 1;
+      $("barra").value = 0;
+
+      $("pendiente").textContent = "";
+
+      habilitarReproduccion(true);
+      dibujar();
+
+      informar(
+        "Cálculo completado.\n" +
+        cantidad + " fotogramas.\n" +
+        sitios.length + " electrodos.\n" +
+        eventos.length + " intervalos promediados.\n" +
+        "Ventana efectiva: " +
+        formato(ventana / datos.fs * 1000) + " ms.\n" +
+        "Paso efectivo: " +
+        formato(paso / datos.fs * 1000) + " ms.\n" +
+        "Se descartan las ventanas incompletas del final."
+      );
+
+    } catch (error) {
+      informar("Error de cálculo: " + error.message);
+
+      $("pendiente").textContent =
+        "No se aplicaron los cambios. " +
+        "Revisa los parámetros y recalcula.";
+
+    } finally {
+      bloquear(false);
+    }
+  }
+
+  // Paleta interpolada, aproximación visual a viridis.
+  const paleta = [
+    [68, 1, 84],
+    [72, 36, 117],
+    [65, 68, 135],
+    [53, 95, 141],
+    [42, 120, 142],
+    [33, 145, 140],
+    [34, 168, 132],
+    [68, 191, 112],
+    [122, 209, 81],
+    [189, 223, 38],
+    [253, 231, 37]
+  ];
+
+  function color(valor) {
+    const proporcion = Math.max(
+      0,
+      Math.min(1, valor)
+    );
+
+    const posicion = proporcion * (paleta.length - 1);
+
+    const indice = Math.min(
+      paleta.length - 2,
+      Math.floor(posicion)
+    );
+
+    const fraccion = posicion - indice;
+
+    const rgb = paleta[indice].map(
+      (canal, j) => Math.round(
+        canal +
+        (
+          paleta[indice + 1][j] - canal
+        ) * fraccion
+      )
+    );
+
+    return "rgb(" + rgb.join(",") + ")";
+  }
+
+  const ORDEN_TIPOS = { ON: 0, OFF: 1, ONOFF: 2, SIN: 3 };
+
+  const NOMBRE_TIPO = {
+    ON: "ON",
+    OFF: "OFF",
+    ONOFF: "ON-OFF",
+    SIN: "sin clasificar"
+  };
+
+  // Cuadrado = ON, círculo = OFF, triángulo = ON-OFF, rombo = sin tipo.
+  function trazarForma(tipo, x, y, t) {
+    const m = t / 2;
+
+    ctx.beginPath();
+
+    if (tipo === "ON") {
+      ctx.rect(x - m, y - m, t, t);
+    } else if (tipo === "OFF") {
+      ctx.arc(x, y, m, 0, Math.PI * 2);
+    } else if (tipo === "ONOFF") {
+      ctx.moveTo(x, y - m * 1.1);
+      ctx.lineTo(x + m * 1.15, y + m * 0.9);
+      ctx.lineTo(x - m * 1.15, y + m * 0.9);
+      ctx.closePath();
+    } else {
+      ctx.moveTo(x, y - m * 1.1);
+      ctx.lineTo(x + m * 1.1, y);
+      ctx.lineTo(x, y + m * 1.1);
+      ctx.lineTo(x - m * 1.1, y);
+      ctx.closePath();
+    }
+  }
+
+  function parametrosCambio(r) {
+    const umbralTexto = $("umbral").value.trim();
+    const umbralManual = Number(umbralTexto);
+
+    const umbral = (
+      umbralTexto !== "" &&
+      Number.isFinite(umbralManual) &&
+      umbralManual >= 0
+    )
+      ? umbralManual
+      : 0.05 * r.maximo;
+
+    const opacidadTexto = Number($("opacidad").value);
+
+    const opacidad = Number.isFinite(opacidadTexto)
+      ? Math.max(0, Math.min(1, opacidadTexto))
+      : 0.15;
+
+    return {
+      activo: $("soloCambian").checked,
+      referencia: $("referencia").value,
+      umbral,
+      opacidad
+    };
+  }
+
+  function valorReferencia(r, k, referencia) {
+    if (referencia === "media") return r.medias[k];
+
+    if (fotograma === 0) return null;
+
+    return referencia === "primero"
+      ? r.tasas[k][0]
+      : r.tasas[k][fotograma - 1];
+  }
+
+  function dibujar() {
+    if (!resultado) return;
+
+    const r = resultado;
+
+    ctx.fillStyle = "#fcfbfe";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#2c1c38";
+    ctx.font = "bold 23px Arial";
+
+    const experimento =
+      $("experimento").value.trim() || "Experimento";
+
+    const registro =
+      $("registro").value.trim() || "sin indicar";
+
+    ctx.fillText(
+      experimento +
+      " · Registro " +
+      registro +
+      " · " +
+      r.tipo,
+      480,
+      35
+    );
+
+    ctx.font = "15px Arial";
+
+    ctx.fillText(
+      "Tasa media por unidad (Hz), por electrodo y tipo de célula",
+      480,
+      62
+    );
+
+    const modo = r.repeticion === "__todas__"
+      ? "Promedio alineado"
+      : r.repeticion;
+
+    ctx.fillText(
+      modo +
+      " · " +
+      r.eventos.length +
+      " intervalo(s)",
+      480,
+      86
+    );
+
+    const inicioMs = (
+      fotograma * r.paso / r.fs * 1000
+    );
+
+    const finMs = (
+      (fotograma * r.paso + r.ventana) /
+      r.fs * 1000
+    );
+
+    ctx.font = "18px Arial";
+
+    ctx.fillText(
+      formato(inicioMs) +
+      "–" +
+      formato(finMs) +
+      " ms desde inicio",
+      480,
+      115
+    );
+
+    const notas = $("notas").value.trim();
+
+    if (notas) {
+      ctx.font = "13px Arial";
+      ctx.fillText(notas, 480, 138);
+    }
+
+    let xmin = Infinity;
+    let xmax = -Infinity;
+    let ymin = Infinity;
+    let ymax = -Infinity;
+
+    for (const sitio of r.sitios) {
+      xmin = Math.min(xmin, sitio.x);
+      xmax = Math.max(xmax, sitio.x);
+      ymin = Math.min(ymin, sitio.y);
+      ymax = Math.max(ymax, sitio.y);
+    }
+
+    let separacion = Infinity;
+
+    for (const eje of ["x", "y"]) {
+      const valores = [
+        ...new Set(r.sitios.map(s => s[eje]))
+      ].sort((a, b) => a - b);
+
+      for (let j = 1; j < valores.length; j++) {
+        const diferencia = valores[j] - valores[j - 1];
+
+        if (diferencia > 0) {
+          separacion = Math.min(
+            separacion,
+            diferencia
+          );
+        }
+      }
+    }
+
+    if (!Number.isFinite(separacion)) {
+      separacion = 100;
+    }
+
+    const margen = separacion * 0.6;
+
+    xmin -= margen;
+    xmax += margen;
+    ymin -= margen;
+    ymax += margen;
+
+    const escala = Math.min(
+      650 / (xmax - xmin),
+      540 / (ymax - ymin)
+    );
+
+    const ancho = (xmax - xmin) * escala;
+    const alto = (ymax - ymin) * escala;
+
+    const izquierda = 95 + (650 - ancho) / 2;
+    const arriba = 165 + (540 - alto) / 2;
+
+    const convertirX = x =>
+      izquierda + (x - xmin) * escala;
+
+    const convertirY = y =>
+      arriba + alto - (y - ymin) * escala;
+
+    ctx.strokeStyle = "#c7bdcf";
+    ctx.lineWidth = 1;
+
+    ctx.strokeRect(
+      izquierda,
+      arriba,
+      ancho,
+      alto
+    );
+
+    ctx.font = "12px Arial";
+    ctx.fillStyle = "#51435b";
+
+    for (let j = 0; j <= 4; j++) {
+      const x = xmin + (xmax - xmin) * j / 4;
+      const y = ymin + (ymax - ymin) * j / 4;
+
+      ctx.textAlign = "center";
+      ctx.fillText(
+        formato(x),
+        convertirX(x),
+        arriba + alto + 22
+      );
+
+      ctx.textAlign = "right";
+      ctx.fillText(
+        formato(y),
+        izquierda - 9,
+        convertirY(y) + 4
+      );
+    }
+
+    ctx.textAlign = "center";
+    ctx.font = "15px Arial";
+
+    ctx.fillText(
+      "x (unidades del CSV)",
+      izquierda + ancho / 2,
+      arriba + alto + 48
+    );
+
+    ctx.save();
+    ctx.translate(25, arriba + alto / 2);
+    ctx.rotate(-Math.PI / 2);
+
+    ctx.fillText(
+      "y (unidades del CSV)",
+      0,
+      0
+    );
+
+    ctx.restore();
+
+    const tamano = Math.max(
+      3,
+      Math.min(27, separacion * escala * 0.5)
+    );
+
+    puntosPantalla = [];
+
+    const cambio = parametrosCambio(r);
+
+    const porElectrodo = new Map();
+
+    r.sitios.forEach((sitio, k) => {
+      if (!porElectrodo.has(sitio.electrodo)) {
+        porElectrodo.set(sitio.electrodo, []);
+      }
+
+      porElectrodo.get(sitio.electrodo).push(k);
+    });
+
+    let cuantosCambian = 0;
+
+    for (const indices of porElectrodo.values()) {
+      indices.sort(
+        (a, b) =>
+          ORDEN_TIPOS[r.sitios[a].tipo] -
+          ORDEN_TIPOS[r.sitios[b].tipo]
+      );
+
+      const n = indices.length;
+      const lado = n > 1 ? tamano * 0.62 : tamano;
+
+      indices.forEach((k, posicion) => {
+        const sitio = r.sitios[k];
+        const tasa = r.tasas[k][fotograma];
+
+        const x = (
+          convertirX(sitio.x) +
+          (posicion - (n - 1) / 2) * lado * 1.02
+        );
+
+        const y = convertirY(sitio.y);
+
+        const referencia = valorReferencia(
+          r,
+          k,
+          cambio.referencia
+        );
+
+        const diferencia = referencia === null
+          ? null
+          : Math.abs(tasa - referencia);
+
+        const cambia = (
+          diferencia === null ||
+          diferencia > cambio.umbral
+        );
+
+        if (cambia) cuantosCambian++;
+
+        ctx.globalAlpha = (
+          !cambio.activo || cambia
+        )
+          ? 1
+          : cambio.opacidad;
+
+        ctx.fillStyle = color(tasa / r.maximo);
+        trazarForma(sitio.tipo, x, y, lado);
+        ctx.fill();
+
+        ctx.strokeStyle = "#302638";
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+
+        ctx.globalAlpha = 1;
+
+        puntosPantalla.push({
+          x,
+          y,
+          tamano: lado,
+          sitio,
+          tasa,
+          diferencia,
+          cambia
+        });
+      });
+    }
+
+    // Leyenda de formas.
+    const tiposPresentes = [
+      ...new Set(r.sitios.map(s => s.tipo))
+    ].sort((a, b) => ORDEN_TIPOS[a] - ORDEN_TIPOS[b]);
+
+    let xLeyenda = 480 - tiposPresentes.length * 70;
+
+    ctx.font = "13px Arial";
+    ctx.textAlign = "left";
+
+    for (const tipo of tiposPresentes) {
+      ctx.fillStyle = "#9a8aa6";
+      trazarForma(tipo, xLeyenda, 785, 14);
+      ctx.fill();
+
+      ctx.strokeStyle = "#302638";
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+
+      ctx.fillStyle = "#30213b";
+      ctx.fillText(NOMBRE_TIPO[tipo], xLeyenda + 14, 790);
+
+      xLeyenda += 140;
+    }
+
+    ctx.textAlign = "center";
+    ctx.font = "12px Arial";
+    ctx.fillStyle = "#51435b";
+
+    const textoReferencia = {
+      anterior: "el fotograma anterior",
+      primero: "el primer fotograma",
+      media: "la media de la secuencia"
+    }[cambio.referencia];
+
+    ctx.fillText(
+      cambio.activo
+        ? (
+            "Opacos: cambian más de " +
+            formato(cambio.umbral) +
+            " Hz respecto a " +
+            textoReferencia +
+            " · Transparentes: sin cambio relevante"
+          )
+        : "Resaltado de cambios desactivado",
+      480,
+      815
+    );
+
+    $("infoCambian").textContent =
+      cuantosCambian + " / " + r.sitios.length;
+
+    // Barra de color.
+    for (let j = 0; j < 400; j++) {
+      ctx.fillStyle = color(1 - j / 399);
+      ctx.fillRect(810, 215 + j, 28, 1.2);
+    }
+
+    ctx.strokeStyle = "#6d5f78";
+    ctx.strokeRect(810, 215, 28, 400);
+
+    ctx.fillStyle = "#30213b";
+    ctx.font = "13px Arial";
+    ctx.textAlign = "left";
+
+    ctx.fillText("Hz", 811, 198);
+
+    for (let j = 0; j <= 4; j++) {
+      ctx.fillText(
+        formato(r.maximo * (1 - j / 4)),
+        848,
+        220 + j * 100
+      );
+    }
+
+    ctx.textAlign = "center";
+    ctx.font = "12px Arial";
+
+    ctx.fillText(
+      "Ventana: " +
+      formato(r.ventana / r.fs * 1000) +
+      " ms · Paso: " +
+      formato(r.paso / r.fs * 1000) +
+      " ms",
+      480,
+      840
+    );
+
+    $("infoFotograma").textContent =
+      (fotograma + 1) + " / " + r.cantidad;
+
+    $("infoTiempo").textContent =
+      formato(inicioMs) +
+      "–" +
+      formato(finMs) +
+      " ms";
+
+    $("infoVentana").textContent =
+      formato(r.ventana / r.fs * 1000) +
+      " / " +
+      formato(r.paso / r.fs * 1000) +
+      " ms";
+
+    $("infoRepeticiones").textContent =
+      r.eventos.length;
+
+    $("infoPantalla").textContent =
+      formato(tiempoPantalla()) + " ms";
+
+    $("infoDuracion").textContent =
+      formato(
+        r.cantidad * tiempoPantalla() / 1000
+      ) + " s";
+
+    $("barra").value = fotograma;
+  }
+
+  function programarSiguiente() {
+    temporizador = setTimeout(() => {
+      if (!resultado) {
+        pausar();
+        return;
+      }
+
+      if (fotograma >= resultado.cantidad - 1) {
+        if (!$("repetir").checked) {
+          pausar();
+          return;
+        }
+
+        fotograma = 0;
+      } else {
+        fotograma++;
+      }
+
+      dibujar();
+      programarSiguiente();
+
+    }, tiempoPantalla());
+  }
+
+  $("cargar").onclick = cargarArchivos;
+  $("calcular").onclick = recalcular;
+
+  $("evento").onchange = () => {
+    actualizarRepeticiones();
+    marcarPendiente();
+  };
+
+  $("repeticion").onchange = marcarPendiente;
+
+  for (const id of ["ventana", "paso", "maxColor"]) {
+    $(id).addEventListener(
+      "input",
+      marcarPendiente
+    );
+  }
+
+  for (const id of [
+    "archivoHDF5",
+    "archivoEventos",
+    "archivoCoordenadas",
+    "archivoTipos"
+  ]) {
+    $(id).addEventListener(
+      "change",
+      invalidarCarga
+    );
+  }
+
+  for (const id of ["muestreo", "minSpikes"]) {
+    $(id).addEventListener(
+      "input",
+      invalidarCarga
+    );
+  }
+
+  $("reproducir").onclick = () => {
+    if (temporizador !== null) {
+      pausar();
+      return;
+    }
+
+    if (!resultado) return;
+
+    if (
+      fotograma === resultado.cantidad - 1 &&
+      !$("repetir").checked
+    ) {
+      fotograma = 0;
+      dibujar();
+    }
+
+    $("reproducir").textContent = "Pausar";
+    programarSiguiente();
+  };
+
+  $("inicio").onclick = () => {
+    pausar();
+    fotograma = 0;
+    dibujar();
+  };
+
+  $("anterior").onclick = () => {
+    pausar();
+    fotograma = Math.max(0, fotograma - 1);
+    dibujar();
+  };
+
+  $("siguiente").onclick = () => {
+    pausar();
+
+    fotograma = Math.min(
+      resultado.cantidad - 1,
+      fotograma + 1
+    );
+
+    dibujar();
+  };
+
+  $("barra").oninput = () => {
+    pausar();
+    fotograma = Number($("barra").value);
+    dibujar();
+  };
+
+  $("pantalla").oninput = () => {
+    $("infoPantalla").textContent =
+      formato(tiempoPantalla()) + " ms";
+
+    if (resultado) {
+      dibujar();
+    }
+
+    if (temporizador !== null) {
+      clearTimeout(temporizador);
+      programarSiguiente();
+    }
+  };
+
+  for (const id of [
+    "soloCambian",
+    "referencia",
+    "umbral",
+    "opacidad"
+  ]) {
+    $(id).addEventListener("input", () => {
+      if (resultado) dibujar();
+    });
+
+    $(id).addEventListener("change", () => {
+      if (resultado) dibujar();
+    });
+  }
+
+  for (const id of ["experimento", "registro", "notas"]) {
+    $(id).addEventListener("input", () => {
+      if (resultado) dibujar();
+    });
+  }
+
+  $("registro").addEventListener("input", () => {
+    if (datos && !ocupado) {
+      $("pendiente").textContent =
+        "Si cambiaste el registro, vuelve a pulsar Cargar archivos " +
+        "para filtrar coordenadas y tipos.";
+    }
+  });
+
+  canvas.addEventListener("mousemove", evento => {
+    const rectangulo = canvas.getBoundingClientRect();
+
+    const x = (
+      (evento.clientX - rectangulo.left) *
+      canvas.width / rectangulo.width
+    );
+
+    const y = (
+      (evento.clientY - rectangulo.top) *
+      canvas.height / rectangulo.height
+    );
+
+    const punto = puntosPantalla.find(p =>
+      Math.abs(p.x - x) <= p.tamano / 2 + 3 &&
+      Math.abs(p.y - y) <= p.tamano / 2 + 3
+    );
+
+    $("detalleElectrodo").textContent = punto
+      ? (
+          "Electrodo " + punto.sitio.electrodo +
+          " · " + NOMBRE_TIPO[punto.sitio.tipo] +
+          " · " + punto.sitio.unidades.length +
+          " unidades · " +
+          formato(punto.tasa) +
+          " Hz" +
+          (
+            punto.diferencia === null
+              ? ""
+              : " · cambio " + formato(punto.diferencia) + " Hz"
+          )
+        )
+      : "";
+  });
+
+  canvas.addEventListener("mouseleave", () => {
+    $("detalleElectrodo").textContent = "";
+  });
+
+  $("guardarPNG").onclick = () => {
+    if (!resultado) return;
+
+    const nombre = [
+      $("experimento").value || "retina",
+      $("registro").value || "registro",
+      resultado.tipo,
+      "frame",
+      String(fotograma).padStart(4, "0")
+    ].join("_").replace(/[^a-zA-Z0-9_-]/g, "_");
+
+    canvas.toBlob(blob => {
+      if (!blob) return;
+
+      const url = URL.createObjectURL(blob);
+      const enlace = document.createElement("a");
+
+      enlace.href = url;
+      enlace.download = nombre + ".png";
+      enlace.click();
+
+      setTimeout(
+        () => URL.revokeObjectURL(url),
+        3000
+      );
+    }, "image/png");
+  };
+
+  // Cargar h5wasm dinámicamente permite mostrar el error
+  // en la propia interfaz si falla la descarga.
+  async function iniciarBiblioteca() {
+    dibujarVacio();
+
+    try {
+      const modulo = await import(
+        "https://cdn.jsdelivr.net/npm/h5wasm@latest/dist/esm/hdf5_hl.js"
+      );
+
+      h5 = modulo.default;
+
+      const entorno = await h5.ready;
+      FS = entorno.FS;
+
+      $("cargar").disabled = false;
+
+      informar(
+        "Biblioteca HDF5 lista.\n" +
+        "Selecciona HDF5, eventos y coordenadas, " +
+        "y pulsa Cargar archivos."
+      );
+
+    } catch (error) {
+      h5 = null;
+
+      informar(
+        "No se pudo cargar h5wasm.\n" +
+        "Comprueba la conexión a internet.\n" +
+        "Si abriste el HTML con doble clic y el navegador " +
+        "bloquea los módulos, utiliza un servidor local.\n\n" +
+        error.message
+      );
+    }
+  }
+
+  iniciarBiblioteca();
+</script>
+</body>
+</html>
